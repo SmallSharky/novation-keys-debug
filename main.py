@@ -148,7 +148,7 @@ def send_message(out_port, message):
                            note=message.note, velocity=message.velocity)
     else:
         raise ValueError("Unsupported message type")
-    print(f"MIDI [{out_port}] <- {msg}")
+    # print(f"MIDI [{out_port}] <- {msg}")
     out_port.send(msg)
 
 proprietary_bulk_messages = [
@@ -312,6 +312,9 @@ class ProprietaryController:
         self.__button_states = {}
         self.__led_states = {}
         self.__mute_states = {}
+        self.__mute_states_solo_backup = {}
+        self.__solo_channel = None
+        self.__solo_mode = False
         self.__slider_values = {}
         self.__knob_values = {}
         self.__handshake_response_received = False
@@ -321,6 +324,7 @@ class ProprietaryController:
         self.out_port = mido.open_output(f"{out_port_info.device_name}:{out_port_info.port_name}")
 
     def __send_message(self, message):
+        print(f"MIDI [{self.in_port_info.port_name}] <- {message}")
         send_message(self.out_port, message)
 
     def __on_message(self, message):
@@ -330,7 +334,7 @@ class ProprietaryController:
             self.__on_sysex_message(message)
         elif message.type == 'control_change':
             self.__on_control_change_message(message)
-        elif message.type == 'note_on':
+        elif message.type == 'note_on' or message.type == 'note_off':
             self.__on_note_message(message)
         else:
             print(f"Unknown message type: {message.type}")
@@ -349,6 +353,10 @@ class ProprietaryController:
             print(f"Slider {message.control} value={message.value}")
         elif 0 <= message.control <= 8 and message.channel == 1:
             print(f"Knob {message.control} value={message.value}")
+            self.__on_knob_message(message)
+        elif message.control == 34 and message.channel == 0:
+            self.__on_solo_button_message(message)
+            # print(f"Solo button value={message.value}")
         # elif 9 <= message.control <= 16 and message.channel == 1:
         #     print(f"Knob {message.control - 9} value={message.value}")
         elif 9 <= message.control <= 17 and message.channel == 0:
@@ -361,6 +369,32 @@ class ProprietaryController:
     def __on_note_message(self, message):
         print(f"Note {message.channel:0>2}:{message.note:0>2} - {message.velocity:0>3}")
 
+    def __on_knob_message(self, message):
+        i = message.control
+        old = self.__knob_values.get(i, 64)
+        new = message.value - 64
+        new = max(min(old + new, 127), 0)
+        self.__knob_values[i] = new
+
+        self.knob(i, new)
+        if old != new:
+            print(f"Knob {i} moved to {new}")
+
+    def __on_solo_button_message(self, message):
+        print(f"Solo button pressed, value={not message.value}")
+        # self.__solo_mode = not message.value > 0
+        # if self.__solo_mode:
+        #     print("Solo mode activated")
+        #     self.__mute_states_solo_backup = self.__mute_states
+        #     self.__mute_states
+        #     for track in range(8):
+        #         muted = track != self.__solo_channel
+        #         self.mute(track, muted)
+        # else:
+        #     print("Solo mode deactivated")
+        #     self.__mute_states = self.__mute_states_solo_backup
+        #     for track in range(8):
+        #         self.mute(track, self.__mute_states.get(track, False))
 
     def __on_button_message(self, message):
         i = message.control - 9
@@ -368,8 +402,8 @@ class ProprietaryController:
         new = message.value
         self.__button_states[i] = new
         if old != new and new == 0:
-            print(f"Button {i} pressed")
             self.mute_toggle(i)
+
 
     def __on_slider_message(self, message):
         i = message.control
@@ -537,12 +571,12 @@ for i in range(8):
     controller.led(i, 0)
 
 # Now let's turn on LEDs one by one and display Not HUI <i>
-for i in range(8):
-    print(f"Turning LED {i} ON and displaying text...")
-    controller.led(i, 127)
-    controller.display_text(f"nHUI {i}")
-    time.sleep(0.5)
-    controller.led(i, 0)
+# for i in range(8):
+#     print(f"Turning LED {i} ON and displaying text...")
+#     controller.led(i, 127)
+#     controller.display_text(f"nHUI {i}")
+#     time.sleep(0.5)
+#     controller.led(i, 0)
 
 
 
